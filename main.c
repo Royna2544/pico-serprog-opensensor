@@ -140,13 +140,12 @@ static void command_loop(void)
         case S_CMD_Q_RDNMAXLEN:
         case S_CMD_Q_WRNMAXLEN:
             {
+                // SPIOP streams in chunks, so no length limit:
+                // 0 means the 24-bit maximum.
                 sendbyte_blocking(S_ACK);
-
-                // Break down MAX_BUFFER_SIZE into three bytes (24 bits) in little-endian format
-                sendbyte_blocking(32 & 0xFF);         // LSB
-                sendbyte_blocking((32 >> 8) & 0xFF);  // Middle byte
-                sendbyte_blocking((32 >> 16) & 0xFF); // MSB
-
+                sendbyte_blocking(0);
+                sendbyte_blocking(0);
+                sendbyte_blocking(0);
                 break;
             }
         case S_CMD_Q_CMDMAP:
