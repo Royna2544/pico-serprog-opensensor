@@ -110,7 +110,7 @@ static void wait_for_write(void)
 static inline void sendbytes_blocking(const void *b, uint32_t len)
 {
     while (len) {
-        // wait_for_write();
+        wait_for_write();
         uint32_t w = tud_cdc_n_write(CDC_ITF, b, len);
         b += w;
         len -= w;
