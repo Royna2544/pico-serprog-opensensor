@@ -24,12 +24,7 @@
 #define SPI_MOSI    3
 #define SPI_SCK     2
 #define MAX_BUFFER_SIZE 256
-#define MAX_OPBUF_SIZE 64
 #define SERIAL_BUFFER_SIZE 64
-
-// Define a global operation buffer and a pointer to track the current position
-uint8_t opbuf[MAX_OPBUF_SIZE];
-uint32_t opbuf_pos = 0;
 
 static void enable_spi(uint baud)
 {
@@ -162,11 +157,7 @@ static void command_loop(void)
                       (1 << S_CMD_SYNCNOP)   |
                       (1 << S_CMD_O_SPIOP)   |
                       (1 << S_CMD_S_BUSTYPE) |
-                      (1 << S_CMD_S_SPI_FREQ)|
-                      (1 << S_CMD_R_BYTE)|
-                      (1 << S_CMD_O_WRITEB)|
-                      (1 << S_CMD_O_INIT)|
-                      (1 << S_CMD_O_EXEC)
+                      (1 << S_CMD_S_SPI_FREQ)
                 };
 
                 sendbyte_blocking(S_ACK);
@@ -253,109 +244,6 @@ static void command_loop(void)
                     // 0 Hz is reserved
                     sendbyte_blocking(S_NAK);
                 }
-                break;
-            }
-        case S_CMD_R_BYTE:
-            {
-                uint32_t addr;
-                readbytes_blocking(&addr, 3);
-                uint8_t data;
-
-                cs_select(SPI_CS);
-                spi_write_blocking(SPI_IF, (uint8_t*)&addr, 3); // Send address
-                spi_read_blocking(SPI_IF, 0, &data, 1); // Read one byte
-                cs_deselect(SPI_CS);
-
-                sendbyte_blocking(S_ACK);
-                sendbyte_blocking(data);
-                break;
-            }
-        case S_CMD_R_NBYTES:
-            {
-                uint32_t addr, len;
-                readbytes_blocking(&addr, 3);
-                readbytes_blocking(&len, 3);
-
-                uint8_t buffer[MAX_BUFFER_SIZE]; // Define MAX_BUFFER_SIZE based on your hardware capability
-
-                cs_select(SPI_CS);
-                spi_write_blocking(SPI_IF, (uint8_t*)&addr, 3); // Send address
-
-                while (len > 0) {
-                    uint32_t chunk_size = (len < MAX_BUFFER_SIZE) ? len : MAX_BUFFER_SIZE;
-                    spi_read_blocking(SPI_IF, 0, buffer, chunk_size);
-                    sendbytes_blocking(buffer, chunk_size);
-                    len -= chunk_size;
-                }
-
-                cs_deselect(SPI_CS);
-
-                sendbyte_blocking(S_ACK);
-                break;
-            }
-        case S_CMD_O_WRITEB:
-            {
-                if (opbuf_pos + 5 > MAX_OPBUF_SIZE) {
-                    sendbyte_blocking(S_NAK);
-                    break;
-                }
-
-                uint32_t addr;
-                uint8_t byte;
-                readbytes_blocking(&addr, 3);
-                byte = readbyte_blocking();
-
-                // Store in operation buffer (assuming format: 1-byte command, 3-byte address, 1-byte data)
-                opbuf[opbuf_pos++] = S_CMD_O_WRITEB;
-                memcpy(&opbuf[opbuf_pos], &addr, 3);
-                opbuf_pos += 3;
-                opbuf[opbuf_pos++] = byte;
-
-                sendbyte_blocking(S_ACK);
-                break;
-            }
-        case S_CMD_O_INIT:
-            {
-                opbuf_pos = 0; // Reset the operation buffer position
-                memset(opbuf, 0, MAX_OPBUF_SIZE); // Clear the buffer (optional)
-                sendbyte_blocking(S_ACK);
-                break;
-            }
-        case S_CMD_O_EXEC:
-            {
-                if (opbuf_pos == 0) {
-                    sendbyte_blocking(S_NAK);
-                    break;
-                }
-
-                // Send ACK before handling the operation buffer
-                sendbyte_blocking(S_ACK);
-
-                // Handle the operation buffer
-                uint32_t i = 0;
-                while (i < opbuf_pos) {
-                    uint8_t cmd = opbuf[i++];
-                    uint32_t addr;
-                    uint8_t byte;
-
-                    switch (cmd) {
-                    case S_CMD_O_WRITEB:
-                        memcpy(&addr, &opbuf[i], 3);
-                        i += 3;
-                        byte = opbuf[i++];
-                        cs_select(SPI_CS);
-                        spi_write_blocking(SPI_IF, (uint8_t*)&addr, 3); // Send address
-                        spi_write_blocking(SPI_IF, &byte, 1); // Send data
-                        cs_deselect(SPI_CS);
-                        break;
-                    default:
-                        sendbyte_blocking(S_NAK);
-                        break;
-                    }
-                }
-
-                // Send ACK after handling the operation buffer
-                sendbyte_blocking(S_ACK);
                 break;
             }
         default:
