@@ -216,44 +216,26 @@ static void command_loop(void)
                 slen &= 0x00FFFFFF; // Mask to use only the lower 24 bits
                 rlen &= 0x00FFFFFF; // Mask to use only the lower 24 bits
 
-                uint8_t tx_buffer[MAX_BUFFER_SIZE]; // Buffer for transmit data
-                uint8_t rx_buffer[MAX_BUFFER_SIZE]; // Buffer for receive data
-
-                // Read data to be sent (if slen > 0)
-                if (slen > 0) {
-                    readbytes_blocking(tx_buffer, slen);
-                }
-
-                // Perform SPI operation
-                cs_select(SPI_CS);
-                if (slen > 0) {
-                    spi_write_blocking(SPI_IF, tx_buffer, slen);
-                }
-                if (rlen > 0 && rlen < MAX_BUFFER_SIZE ) {
-                    spi_read_blocking(SPI_IF, 0, rx_buffer, rlen);
-                    // Send ACK followed by received data
-                    sendbyte_blocking(S_ACK);
-                    if (rlen > 0) {
-                        sendbytes_blocking(rx_buffer, rlen);
-                    }
-
-                    cs_deselect(SPI_CS);
-                    break;
-                }
-
-                // Send ACK after handling slen (before reading)
-                sendbyte_blocking(S_ACK);
-
-                // Handle receive operation in chunks for large rlen
+                uint8_t buf[MAX_BUFFER_SIZE];
                 uint32_t chunk;
-                char buf[128];
 
-                for(uint32_t i = 0; i < rlen; i += chunk) {
-                    chunk = MIN(rlen - i, sizeof(buf));
+                // Stream both directions in chunks with CS held, so any
+                // 24-bit length fits without a length-sized buffer.
+                cs_select(SPI_CS);
+                while (slen) {
+                    chunk = MIN(slen, sizeof(buf));
+                    readbytes_blocking(buf, chunk);
+                    spi_write_blocking(SPI_IF, buf, chunk);
+                    slen -= chunk;
+                }
+
+                // Single ACK, then exactly rlen bytes of data
+                sendbyte_blocking(S_ACK);
+                while (rlen) {
+                    chunk = MIN(rlen, sizeof(buf));
                     spi_read_blocking(SPI_IF, 0, buf, chunk);
-                    // Send ACK followed by received data
-                    sendbyte_blocking(S_ACK);
-                    sendbytes_blocking(buf, rlen);
+                    sendbytes_blocking(buf, chunk);
+                    rlen -= chunk;
                 }
                 cs_deselect(SPI_CS);
                 break;
